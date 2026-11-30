@@ -6,13 +6,15 @@
 //! `bar_expanded`, and the bar shows the workspaces of every rule with
 //! `expand_on_modifier` one by one again.
 //!
-//! Navigation sees the fold only for a rule without `step_through`: `nav
-//! next`/`nav prev` then stop once on it, at its place in the bar, and go to
-//! the workspace of it focused last (the daemon remembers it per rule).
+//! Navigation sees the fold only where the rule does not step through it:
+//! `nav next`/`nav prev` then stop once on it, at its place in the bar, and go
+//! to the workspace of it focused last (the daemon remembers it per rule). A
+//! rule with `step_through = "expanded"` steps through only while the bar
+//! shows it expanded.
 
 use regex::Regex;
 use sea_orm::DatabaseConnection;
-use sway_groups_config::CollapseRule;
+use sway_groups_config::{CollapseRule, StepThrough};
 use tracing::warn;
 
 use crate::db::entities::setting;
@@ -32,7 +34,23 @@ struct Rule {
     re: Regex,
     label: String,
     expand_on_modifier: bool,
-    step_through: bool,
+    step_through: StepThrough,
+}
+
+impl Rule {
+    /// Whether the bar shows the workspaces one by one.
+    fn unfolded(&self, expanded: bool) -> bool {
+        expanded && self.expand_on_modifier
+    }
+
+    /// Whether `nav next`/`nav prev` stop on every workspace.
+    fn stepped_through(&self, expanded: bool) -> bool {
+        match self.step_through {
+            StepThrough::Always => true,
+            StepThrough::Never => false,
+            StepThrough::Expanded => self.unfolded(expanded),
+        }
+    }
 }
 
 /// One stop of `nav next`/`nav prev`: a single workspace, or the workspaces
@@ -95,9 +113,7 @@ impl CollapseRules {
         let mut out = Vec::new();
         for widget in widgets {
             match self.rule_of(&widget.label) {
-                Some(i) if !expanded || !self.rules[i].expand_on_modifier => {
-                    members[i].push(widget)
-                }
+                Some(i) if !self.rules[i].unfolded(expanded) => members[i].push(widget),
                 _ => out.push(widget),
             }
         }
@@ -142,14 +158,15 @@ impl CollapseRules {
     }
 
     /// The stops `nav next`/`nav prev` go through, in the order of the bar:
-    /// the workspaces of a rule without `step_through` make one stop, sorted
-    /// by the fold's label, every other workspace a stop of its own.
-    pub fn nav_stops(&self, workspaces: &[String]) -> Vec<NavStop> {
+    /// the workspaces of a rule not stepped through make one stop, sorted by
+    /// the fold's label, every other workspace a stop of its own. `expanded`
+    /// is the bar's state, as for [`Self::fold`].
+    pub fn nav_stops(&self, workspaces: &[String], expanded: bool) -> Vec<NavStop> {
         let mut members: Vec<Vec<String>> = vec![Vec::new(); self.rules.len()];
         let mut stops = Vec::new();
         for ws in workspaces {
             match self.rule_of(ws) {
-                Some(i) if !self.rules[i].step_through => members[i].push(ws.clone()),
+                Some(i) if !self.rules[i].stepped_through(expanded) => members[i].push(ws.clone()),
                 _ => stops.push((
                     ws.clone(),
                     NavStop {
@@ -249,7 +266,7 @@ mod tests {
             pattern: pattern.to_string(),
             label: label.to_string(),
             expand_on_modifier: true,
-            step_through: true,
+            step_through: StepThrough::Always,
         }
     }
 
@@ -345,14 +362,17 @@ mod tests {
     #[test]
     fn a_fold_not_stepped_through_is_one_stop_at_its_place_in_the_bar() {
         let mut fold = rule("^20_(ALPHA|BETA)", "20_Tickets");
-        fold.step_through = false;
-        let stops = CollapseRules::new(&[fold]).nav_stops(&names(&[
-            "10_mail",
-            "20_ALPHA-1",
-            "20_BETA-7",
-            "20_Zebra",
-            "20_ALPHA-2",
-        ]));
+        fold.step_through = StepThrough::Never;
+        let stops = CollapseRules::new(&[fold]).nav_stops(
+            &names(&[
+                "10_mail",
+                "20_ALPHA-1",
+                "20_BETA-7",
+                "20_Zebra",
+                "20_ALPHA-2",
+            ]),
+            false,
+        );
         let fold = NavStop {
             fold: Some("20_Tickets".to_string()),
             workspaces: names(&["20_ALPHA-1", "20_ALPHA-2", "20_BETA-7"]),
@@ -365,7 +385,8 @@ mod tests {
 
     #[test]
     fn a_fold_that_is_stepped_through_leaves_the_stops_alone() {
-        let stops = rules(&[("^20_", "20_Tickets")]).nav_stops(&names(&["20_b", "10_a", "20_a"]));
+        let stops =
+            rules(&[("^20_", "20_Tickets")]).nav_stops(&names(&["20_b", "10_a", "20_a"]), false);
         let order: Vec<&str> = stops.iter().map(|s| s.workspaces[0].as_str()).collect();
         assert_eq!(order, ["10_a", "20_a", "20_b"]);
         assert!(stops.iter().all(|s| s.fold.is_none()));
@@ -374,9 +395,9 @@ mod tests {
     #[test]
     fn the_neighbour_of_a_member_is_the_neighbour_of_its_fold() {
         let mut fold = rule("^20_", "20_Tickets");
-        fold.step_through = false;
+        fold.step_through = StepThrough::Never;
         let stops =
-            CollapseRules::new(&[fold]).nav_stops(&names(&["10_a", "20_x", "20_y", "30_b"]));
+            CollapseRules::new(&[fold]).nav_stops(&names(&["10_a", "20_x", "20_y", "30_b"]), false);
         let next = neighbour(&stops, "20_x", false, true).expect("a stop after the fold");
         assert_eq!(next.workspaces, ["30_b"]);
         let prev = neighbour(&stops, "20_y", false, false).expect("a stop before the fold");
@@ -384,5 +405,26 @@ mod tests {
         assert_eq!(neighbour(&stops, "30_b", false, true), None);
         let wrapped = neighbour(&stops, "30_b", true, true).expect("wraps to the start");
         assert_eq!(wrapped.workspaces, ["10_a"]);
+    }
+
+    #[test]
+    fn a_fold_stepped_through_when_expanded_is_one_stop_until_the_bar_expands() {
+        let mut fold = rule("^20_", "20_Tickets");
+        fold.step_through = StepThrough::Expanded;
+        let rules = CollapseRules::new(&[fold]);
+        let workspaces = names(&["10_a", "20_x", "20_y", "30_b"]);
+        assert_eq!(rules.nav_stops(&workspaces, false).len(), 3);
+        let expanded = rules.nav_stops(&workspaces, true);
+        assert_eq!(expanded.len(), 4);
+        assert!(expanded.iter().all(|s| s.fold.is_none()));
+    }
+
+    #[test]
+    fn a_fold_stepped_through_when_expanded_but_never_expanding_stays_one_stop() {
+        let mut fold = rule("^20_", "20_Tickets");
+        fold.step_through = StepThrough::Expanded;
+        fold.expand_on_modifier = false;
+        let stops = CollapseRules::new(&[fold]).nav_stops(&names(&["20_x", "20_y"]), true);
+        assert_eq!(stops.len(), 1);
     }
 }

@@ -1,6 +1,7 @@
 //! A collapse rule without `step_through` makes `nav next`/`nav prev` stop
 //! once on its fold, at the fold's place in the bar, and go to the workspace
-//! of it focused last (or its first one when none is remembered).
+//! of it focused last (or its first one when none is remembered). With
+//! `step_through = "expanded"` it does so only while the bar is not expanded.
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -38,7 +39,19 @@ async fn test_47_nav_collapsed() {
     )
     .expect("write temp config");
     let config = config_path.to_str().expect("config path is valid UTF-8");
-    let nav = |direction: &str| {
+    let expanded_config_path = std::env::temp_dir().join("swayg-test-47-expanded-config.toml");
+    std::fs::write(
+        &expanded_config_path,
+        format!(
+            "[[bar.workspaces.collapse]]\npattern = \"^zz_tn47_fold_\"\nlabel = \"{}\"\nstep_through = \"expanded\"\n",
+            LABEL
+        ),
+    )
+    .expect("write temp config");
+    let expanded_config = expanded_config_path
+        .to_str()
+        .expect("config path is valid UTF-8");
+    let nav_with = |config: &str, direction: &str| {
         fixture
             .swayg(&[
                 "--config",
@@ -49,6 +62,16 @@ async fn test_47_nav_collapsed() {
                 &fixture.orig_output,
             ])
             .success();
+    };
+    let nav = |direction: &str| nav_with(config, direction);
+    let set_expanded = |expanded: bool| {
+        db_exec(
+            &fixture.db_path,
+            &format!(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('bar_expanded', '{}')",
+                expanded
+            ),
+        )
     };
     let remember = |ws: &str| {
         db_exec(
@@ -122,6 +145,34 @@ async fn test_47_nav_collapsed() {
         "a remembered workspace that no longer exists is skipped"
     );
 
+    // --- step_through = "expanded", bar folded: one stop ---
+    set_expanded(false);
+    remember(WS_Y);
+    focus(WS_A);
+    nav_with(expanded_config, "next");
+    assert_eq!(
+        get_focused_workspace().unwrap(),
+        WS_Y,
+        "while the bar is folded nav next enters the fold on the workspace focused last"
+    );
+
+    // --- step_through = "expanded", bar expanded: every workspace ---
+    set_expanded(true);
+    nav_with(expanded_config, "prev");
+    assert_eq!(
+        get_focused_workspace().unwrap(),
+        WS_X,
+        "while the bar is expanded nav prev stops on the fold's other workspace"
+    );
+    set_expanded(false);
+    nav_with(expanded_config, "prev");
+    assert_eq!(
+        get_focused_workspace().unwrap(),
+        WS_A,
+        "once the bar folds again nav prev leaves the fold"
+    );
+
     drop(windows);
     let _ = std::fs::remove_file(&config_path);
+    let _ = std::fs::remove_file(&expanded_config_path);
 }

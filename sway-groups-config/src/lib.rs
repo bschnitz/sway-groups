@@ -63,6 +63,9 @@ pub struct BarSectionConfig {
     pub display: BarDisplay,
     pub show_global: bool,
     pub show_empty: bool,
+    /// How long the bar modifier has to be held before the folds with
+    /// `expand_on_modifier` open (workspaces bar only).
+    pub expand_delay_ms: u64,
     /// Fold rules for the workspaces bar (ignored for the groups bar).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collapse: Vec<CollapseRule>,
@@ -79,11 +82,62 @@ pub struct CollapseRule {
     /// Holding the bar modifier shows the workspaces one by one again.
     #[serde(default = "default_true")]
     pub expand_on_modifier: bool,
-    /// `nav next`/`nav prev` stop on every workspace; when off they stop once
-    /// on the fold, on the workspace of it focused last.
-    #[serde(default = "default_true")]
-    pub step_through: bool,
+    /// When `nav next`/`nav prev` stop on every workspace of the fold.
+    #[serde(default)]
+    pub step_through: StepThrough,
 }
+
+/// When `nav next`/`nav prev` stop on every workspace of a fold rather than
+/// once on the fold, on the workspace of it focused last.
+///
+/// In TOML it is `true`, `false` or `"expanded"`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "StepThroughValue", into = "StepThroughValue")]
+pub enum StepThrough {
+    /// Always (`true`).
+    #[default]
+    Always,
+    /// Never (`false`).
+    Never,
+    /// While the bar shows the fold expanded (`"expanded"`).
+    Expanded,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StepThroughValue {
+    Bool(bool),
+    Text(String),
+}
+
+impl TryFrom<StepThroughValue> for StepThrough {
+    type Error = String;
+
+    fn try_from(value: StepThroughValue) -> Result<Self, Self::Error> {
+        match value {
+            StepThroughValue::Bool(true) => Ok(Self::Always),
+            StepThroughValue::Bool(false) => Ok(Self::Never),
+            StepThroughValue::Text(text) if text == "expanded" => Ok(Self::Expanded),
+            StepThroughValue::Text(text) => Err(format!(
+                "step_through must be true, false or \"expanded\", not \"{}\"",
+                text
+            )),
+        }
+    }
+}
+
+impl From<StepThrough> for StepThroughValue {
+    fn from(value: StepThrough) -> Self {
+        match value {
+            StepThrough::Always => Self::Bool(true),
+            StepThrough::Never => Self::Bool(false),
+            StepThrough::Expanded => Self::Text("expanded".to_string()),
+        }
+    }
+}
+
+/// Default of [`BarSectionConfig::expand_delay_ms`].
+pub const DEFAULT_EXPAND_DELAY_MS: u64 = 300;
 
 fn default_true() -> bool {
     true
@@ -114,6 +168,7 @@ impl Default for BarConfig {
                 display: BarDisplay::All,
                 show_global: true,
                 show_empty: true,
+                expand_delay_ms: DEFAULT_EXPAND_DELAY_MS,
                 collapse: Vec::new(),
             },
             groups: BarSectionConfig {
@@ -121,6 +176,7 @@ impl Default for BarConfig {
                 display: BarDisplay::All,
                 show_global: true,
                 show_empty: true,
+                expand_delay_ms: DEFAULT_EXPAND_DELAY_MS,
                 collapse: Vec::new(),
             },
         }
@@ -134,6 +190,7 @@ impl Default for BarSectionConfig {
             display: BarDisplay::All,
             show_global: true,
             show_empty: true,
+            expand_delay_ms: DEFAULT_EXPAND_DELAY_MS,
             collapse: Vec::new(),
         }
     }
@@ -191,5 +248,55 @@ impl SwaygConfig {
         let content = self.dump()?;
         std::fs::write(path, content)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step_through(value: &str) -> Result<StepThrough, toml::de::Error> {
+        let config: SwaygConfig = toml::from_str(&format!(
+            "[[bar.workspaces.collapse]]\npattern = \"x\"\nlabel = \"x\"\n{}",
+            value
+        ))?;
+        Ok(config.bar.workspaces.collapse[0].step_through)
+    }
+
+    #[test]
+    fn step_through_takes_a_bool_or_expanded() {
+        assert_eq!(step_through("").unwrap(), StepThrough::Always);
+        assert_eq!(
+            step_through("step_through = true").unwrap(),
+            StepThrough::Always
+        );
+        assert_eq!(
+            step_through("step_through = false").unwrap(),
+            StepThrough::Never
+        );
+        assert_eq!(
+            step_through("step_through = \"expanded\"").unwrap(),
+            StepThrough::Expanded
+        );
+        assert!(step_through("step_through = \"sometimes\"").is_err());
+    }
+
+    #[test]
+    fn step_through_survives_a_dump() {
+        let mut config = SwaygConfig::default();
+        config.bar.workspaces.collapse.push(CollapseRule {
+            pattern: "x".to_string(),
+            label: "x".to_string(),
+            expand_on_modifier: true,
+            step_through: StepThrough::Expanded,
+        });
+        let dumped = config.dump().unwrap();
+        assert_eq!(toml::from_str::<SwaygConfig>(&dumped).unwrap(), config);
+    }
+
+    #[test]
+    fn the_expand_delay_defaults_to_300_ms() {
+        let config: SwaygConfig = toml::from_str("[bar.workspaces]\nshow_empty = false").unwrap();
+        assert_eq!(config.bar.workspaces.expand_delay_ms, 300);
     }
 }

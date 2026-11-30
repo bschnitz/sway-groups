@@ -134,8 +134,9 @@ async fn main() -> Result<()> {
         modifier::ModifierWatcher::new(db_path.clone(), ipc.clone(), Arc::clone(&config));
     modifier.reset().await;
 
-    info!("Subscribing to sway workspace, window and bar_state_update events");
-    let mut event_stream = ipc.subscribe(&["workspace", "window", "bar_state_update"])?;
+    info!("Subscribing to sway workspace, window, bar_state_update and binding events");
+    let mut event_stream =
+        ipc.subscribe(&["workspace", "window", "bar_state_update", "binding"])?;
 
     loop {
         if paused_loop.load(Ordering::Relaxed) {
@@ -156,6 +157,8 @@ async fn main() -> Result<()> {
                 } else if event_type == sway_groups_core::sway::SwayEventType::BarStateUpdate as u32
                 {
                     modifier.bar_state_update(&payload);
+                } else if event_type == sway_groups_core::sway::SwayEventType::BindingInfo as u32 {
+                    modifier.binding();
                 }
             }
             // A read error means the event socket is gone, typically because

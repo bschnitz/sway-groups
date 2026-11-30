@@ -357,6 +357,8 @@ impl NavigationService {
 
     /// The workspace after (`forward`) or before `current` among `visible`,
     /// with the folds that are not stepped through taken as one stop each.
+    /// Whether a fold is stepped through can depend on the bar being
+    /// expanded right now.
     async fn step(
         &self,
         visible: &[String],
@@ -364,7 +366,13 @@ impl NavigationService {
         wrap: bool,
         forward: bool,
     ) -> Result<Option<String>> {
-        let stops = self.collapse.nav_stops(visible);
+        let expanded = crate::db::queries::get_bool_setting(
+            self.db.conn(),
+            crate::db::entities::setting::BAR_EXPANDED,
+            false,
+        )
+        .await?;
+        let stops = self.collapse.nav_stops(visible, expanded);
         match collapse::neighbour(&stops, current, wrap, forward) {
             Some(stop) => Ok(Some(self.collapse.target(self.db.conn(), stop).await?)),
             None => Ok(None),

@@ -347,7 +347,8 @@ enum NavAction {
     /// Focus the next visible workspace.
     ///
     /// The workspaces of a collapse rule with `step_through = false` count as
-    /// one stop: the one of them focused last.
+    /// one stop: the one of them focused last. With `step_through =
+    /// "expanded"` they do so only while the bar is not expanded.
     Next {
         /// Target output (default: focused output).
         #[arg(short, long)]
@@ -362,7 +363,8 @@ enum NavAction {
     /// Focus the next visible workspace on the same output.
     ///
     /// The workspaces of a collapse rule with `step_through = false` count as
-    /// one stop: the one of them focused last.
+    /// one stop: the one of them focused last. With `step_through =
+    /// "expanded"` they do so only while the bar is not expanded.
     NextOnOutput {
         /// Wrap around past the last workspace on this output.
         #[arg(short, long)]
@@ -371,7 +373,8 @@ enum NavAction {
     /// Focus the previous visible workspace.
     ///
     /// The workspaces of a collapse rule with `step_through = false` count as
-    /// one stop: the one of them focused last.
+    /// one stop: the one of them focused last. With `step_through =
+    /// "expanded"` they do so only while the bar is not expanded.
     Prev {
         /// Target output (default: focused output).
         #[arg(short, long)]
@@ -386,7 +389,8 @@ enum NavAction {
     /// Focus the previous visible workspace on the same output.
     ///
     /// The workspaces of a collapse rule with `step_through = false` count as
-    /// one stop: the one of them focused last.
+    /// one stop: the one of them focused last. With `step_through =
+    /// "expanded"` they do so only while the bar is not expanded.
     PrevOnOutput {
         /// Wrap around past the first workspace on this output.
         #[arg(short, long)]

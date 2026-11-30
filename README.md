@@ -504,7 +504,8 @@ Current sections:
   workspaces need a home, e.g. after `group delete --force`)
 - `[bar.workspaces]` / `[bar.groups]` — per-bar tuning: socket instance
   name, display mode (`all` | `active` | `none`), `show_global`,
-  `show_empty`
+  `show_empty`; for the workspaces bar also `expand_delay_ms` (see
+  [collapsing workspaces](#collapsing-workspaces))
 - `[[bar.workspaces.collapse]]` — fold workspaces into one bar widget (see
   [collapsing workspaces](#collapsing-workspaces))
 - `[[assign]]` — workspace assignment rules (see below)
@@ -572,7 +573,10 @@ label = "20_Tickets"
   fold, at its place in the bar, and go to the workspace of it focused last
   (its first one if none is remembered). This keeps the fold from swallowing
   a dozen key presses on the way past it; the workspace you work on in it is
-  still one press away.
+  still one press away. With `"expanded"` they stop on every workspace only
+  while the bar shows the fold expanded (needs `expand_on_modifier`), and
+  once on it otherwise: a quick `$mod+d` passes the fold in one step, while
+  holding `$mod` until the workspaces appear lets you pick one of them.
 
 The first matching rule wins. The folded widget carries the class
 `collapsed`, takes over `focused`, `visible` and `urgent` from its
@@ -583,11 +587,17 @@ and every other command still see each workspace on its own.
 `swayg-daemon` remembers the workspace focused last of each fold, however the
 focus got there, as the runtime setting `collapse_last:<label>`.
 
-**Showing them while the modifier is held.** Holding `Mod4` for 300 ms
-expands every fold with `expand_on_modifier`; releasing it folds them again. The delay keeps the bar
-still during ordinary `$mod+…` bindings. sway reports the modifier only for a
-bar in `mode hide`, which a docked waybar is not, so add an invisible second
-bar to the sway config whose only job is to produce these events:
+**Showing them while the modifier is held.** Holding `Mod4` for
+`expand_delay_ms` (in `[bar.workspaces]`, default `300`) expands every fold
+with `expand_on_modifier`; releasing it folds them again. The modifier has to
+be held on its own: every binding sway runs before the delay is up starts the
+wait over, while bindings run after it leave the bar expanded. This keeps the
+bar still during ordinary `$mod+…` bindings, even several in a row. Keys
+without a binding are not reported by sway and do not restart the wait. Raise
+the delay if the bar opens while you are still choosing a binding, lower it if
+waiting for the workspaces feels slow. sway reports the modifier only for a bar
+in `mode hide`, which a docked waybar is not, so add an invisible second bar to
+the sway config whose only job is to produce these events:
 
 ```
 bar {
@@ -607,10 +617,11 @@ Runtime DB flags (separate from the config file):
 
 - `show_hidden_workspaces` — toggled via `swayg workspace show-hidden`
 - `bar_expanded` — set by the daemon while the bar modifier is held; unfolds
-  the collapse rules with `expand_on_modifier`
+  the collapse rules with `expand_on_modifier` and makes `nav next`/`nav prev`
+  step through those with `step_through = "expanded"`
 - `collapse_last:<label>` — set by the daemon to the workspace of a fold
-  focused last; where `nav next`/`nav prev` enter a fold without
-  `step_through`
+  focused last; where `nav next`/`nav prev` enter a fold they do not step
+  through
 
 ## Storage locations
 
