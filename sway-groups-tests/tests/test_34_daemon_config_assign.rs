@@ -95,7 +95,7 @@ async fn test_34_daemon_config_assign() {
     std::thread::sleep(std::time::Duration::from_millis(500));
     stop_test_daemon();
 
-    // --- Test 2: global flag (no groups → falls back to active group + sets global) ---
+    // --- Test 2: global flag without groups → global, filed into no group ---
     fixture.init().success();
     fixture
         .swayg(&[
@@ -125,11 +125,19 @@ async fn test_34_daemon_config_assign() {
     );
     assert_eq!(is_global, "1", "workspace marked global by config rule");
 
-    // global=true without groups → should still be in active group.
+    // A global workspace is in view in every group already. Filing it into the
+    // active group as well would make a jump to it switch to that group later.
     assert_eq!(
-        ws_in_group_count(&fixture.db_path, ASSIGNED_WS, GROUP_A),
-        1,
-        "global workspace still added to active group when rule has no groups"
+        db_count(
+            &fixture.db_path,
+            &format!(
+                "SELECT count(*) FROM workspace_groups wg \
+                 JOIN workspaces w ON w.id = wg.workspace_id \
+                 WHERE w.name = '{ASSIGNED_WS}'"
+            ),
+        ),
+        0,
+        "global workspace not added to the active group when rule has no groups"
     );
 
     // --- Cleanup ---

@@ -133,8 +133,33 @@ async fn test_42_nav_go_global_rule() {
     );
     assert_eq!(
         swayg_output(&fixture.db_path, &["group", "active", &output]),
-        GROUP_BOTH,
-        "the active group followed the workspace"
+        "0",
+        "a global workspace is in view in every group; the active group stays"
+    );
+
+    // --- Test 4: jumping to the existing global, filed workspace from elsewhere ---
+    // This is a click on it in the bar: it must not pull the user into its group.
+    fixture
+        .swayg(&["nav", "go", &fixture.orig_workspace])
+        .success();
+    fixture
+        .swayg(&["--config", &config_arg, "nav", "go", WS_BOTH])
+        .success();
+
+    assert_eq!(
+        get_focused_workspace().unwrap(),
+        WS_BOTH,
+        "focus landed on the workspace"
+    );
+    assert_eq!(
+        ws_in_group_count(&fixture.db_path, WS_BOTH, GROUP_BOTH),
+        1,
+        "the membership is untouched"
+    );
+    assert_eq!(
+        swayg_output(&fixture.db_path, &["group", "active", &output]),
+        "0",
+        "the active group stays on the second jump as well"
     );
 
     // --- Cleanup: leave the empty workspaces so sway destroys them ---

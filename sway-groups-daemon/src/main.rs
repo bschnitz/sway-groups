@@ -444,9 +444,11 @@ async fn handle_workspace_created(
                 }
             }
         }
-    } else {
+    } else if !make_global {
         // No rule groups — fall back to adding to the active group (or the
-        // default group, should the active one be gone).
+        // default group, should the active one be gone). A global workspace is
+        // in view in every group and stays out of all of them: filed into the
+        // active group, a later jump to it would switch to that group.
         let groups = GroupService::with_config(db.clone(), ipc.clone(), config);
         let group = match groups.resolve_active_group(&ws_output).await {
             Ok(group) => group,

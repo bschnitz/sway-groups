@@ -1238,6 +1238,13 @@ async fn switch_to_workspace_group(
         .await?;
     }
 
+    // A global workspace is in view in every group, so there is nothing to
+    // switch to -- even when a rule files it into groups as well. The daemon's
+    // focus follower leaves the active group alone for the same reason.
+    if workspace_service.is_global(workspace).await.unwrap_or(false) {
+        return Ok(());
+    }
+
     let in_active = active_group
         .as_ref()
         .is_some_and(|ag| ws_groups.iter().any(|g| g == ag));

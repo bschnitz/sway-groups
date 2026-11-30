@@ -454,6 +454,10 @@ somewhere is never refiled.
 A rule with `global = true` is restored the same way: `nav go` marks the
 recreated workspace global again instead of filing it into the active group.
 
+A jump to a global workspace never changes the active group -- the workspace is
+in view in every group, including one a rule also files it into. A click on it
+in the bar therefore keeps you in the group you are in.
+
 ### Focus changes that do not go through swayg
 
 Not every focus change is a `swayg` command. A `swaymsg workspace 3`, a
@@ -537,7 +541,7 @@ groups = ["dev"]
 - `global` — mark the workspace as global (`true`/`false`).
 
 If a rule sets `global = true` but specifies no `groups`, the workspace
-is still added to the active group (in addition to being global).
+is filed into no group: it is global only.
 Multiple rules can match the same workspace — their groups are merged.
 
 The rules answer two questions, not one. The daemon reads them when sway
